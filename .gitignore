@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# 审查运行时产出（用户项目的实际审查结果，不入库）
+datasheets/
+_extracted/
+parsed_data.json
+output/
+hw-review-status.md
+hw-review-findings.md
+hw-lessons-learned.md
+
+# 但保留模板
+!templates/hw-review-status.md
+!templates/hw-review-findings.md
+!templates/hw-lessons-learned.md
+
+# OS / 编辑器
+.DS_Store
+*.swp
+.idea/
+.vscode/
