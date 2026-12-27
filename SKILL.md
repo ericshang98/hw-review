@@ -1,6 +1,6 @@
 ---
 name: hw-review
-description: Use when reviewing hardware projects, verifying schematics against datasheets, managing chip documentation, checking pin connections, or aligning firmware with hardware design. Triggers on .epro2 .kicad_sch .SchDoc files, BOM review, datasheet lookup, pin verification, schematic review, PCB review, hardware-firmware alignment.
+description: Use when reviewing hardware projects, verifying schematics against datasheets, managing chip documentation, checking pin connections, or aligning firmware with hardware design. Triggers on .epro2 .eprj3 .esch2 .epcb2 .kicad_sch .SchDoc files, BOM review, datasheet lookup, pin verification, schematic review, PCB review, hardware-firmware alignment.
 ---
 
 # hw-review — 硬件开发助手
@@ -17,13 +17,14 @@ description: Use when reviewing hardware projects, verifying schematics against 
 
 ```
 1. 没有读过 datasheet 的引脚验证 = 没有做验证
-2. 没有下载到本地的 datasheet = 没有 datasheet
-3. 标记"待确认"不是完成，是未完成
-4. 每个 IC 都必须逐引脚验证，不只是主芯片
-5. 关键电路（电源/射频/USB/充电）不允许留 ⚠️ 状态
-6. 有官方 PDF 可下载的器件，Level 2 不可接受，必须拿到 Level 1
-7. 任何步骤中发现缺少信息，立刻去搜索获取，不要等到最后才说"缺少"
-8. 关键被动元件（晶振、天线、电感）也需要获取 datasheet，不只是 IC
+2. 没有下载到本地并通过 `%PDF-` 首部魔数校验的 PDF = 没有 datasheet（拦截 WAF HTML 错误页伪装的假 `.pdf`）
+3. 器件型号（MPN）、立创料号、阻容值、封装与引脚定义**优先以当前 EDA 工程/库内实时数据为权威源**，不得用外部猜测或历史文档覆写；电气极限再与原厂 datasheet 交叉核对
+4. 标记"待确认"不是完成，是未完成
+5. 每个 IC 都必须逐引脚验证，不只是主芯片
+6. 关键电路（电源/射频/USB/充电）不允许留 ⚠️ 状态
+7. 有官方 PDF 可下载的器件，Level 2 不可接受，必须拿到 Level 1
+8. 任何步骤中发现缺少信息，立刻去搜索获取，不要等到最后才说"缺少"
+9. 关键被动元件（晶振、天线、电感、NTC、PTC）也需要获取 datasheet，不只是 IC
 ```
 
 **违反这些规则的字面意思就是违反这些规则的精神。**
@@ -65,41 +66,16 @@ description: Use when reviewing hardware projects, verifying schematics against 
 
 ---
 
-## 能力 1：读原理图（嘉立创 EDA .epro2）
+## 能力 1：读原理图与 PCB（嘉立创 EDA `.epro2` / `.eprj3` / `.esch2` / `.epcb2`）
 
-### 文件结构
+### 文件结构与追加式日志（WAL）墓碑陷阱
 
-```
-*.epro2 (ZIP 压缩包)
-├── project2.json          # {"title":"xxx","editorVersion":"3.2.91"}
-├── IMAGE/                 # 图片资源
-└── *.epru                 # 核心数据（管道分隔 NDJSON，每行一条记录）
-```
-
-### .epru 记录格式
-
-每行：`{header_json}||{body_json}|`
-
-header 包含 `type`（记录类型）和 `id`（记录标识）。
-
-### 关键记录类型
-
-| type | 含义 | body 中的关键字段 |
-|------|------|------------------|
-| DOCHEAD | 文档头 | `docType`: SCH / SCH_PAGE / PCB / BOARD / FOOTPRINT / SYMBOL / DEVICE |
-| COMPONENT | 元件实例 | `partId`（元件型号标识，如 `MAX98357AETE+T.1`）|
-| ATTR | 元件属性 | `key` + `value`，如 `Designator=R1`, `Value=10K` |
-| PIN | 引脚 | `partId`, 位置, 方向 |
-| NET | 网络 | 网络名称 |
-| PAD_NET | 焊盘网络 | PCB 焊盘到网络的映射 |
-| WIRE | 导线 | 原理图连线的起止坐标 |
-
-### 解析脚本
-
-项目目录下有 `hw-review/parse_epro2.py`，直接运行：
+- `*.epro2` 为 ZIP 包（v3.2 内含 `*.epru`，v4.1 内含 `*.eprj3` + `sch/*/*.esch2` + `pcb/*.epcb2`）；离线工程直接为目录形式。
+- 每行格式为 `{header_json}||{body_json}|`；**嘉立创 EDA 采用追加式事务日志（WAL），删除器件/连线会写入 `HEADER||null|`**。解析时必须按文档内 `(type, id)` 取最大 `ticket` 折叠并剔除 `null` 墓碑，否则会把已删历史元件计入 BOM。
+- `parse_epro2.py` 已内置 UTF-8 跨平台读取、WAL 墓碑折叠与权威器件属性（`Manufacturer Part` / `Supplier Part` / `Value` / `Footprint`）提取：
 
 ```bash
-python3 hw-review/parse_epro2.py project.epro2 /path/to/output/
+python parse_epro2.py <project.epro2 | project.eprj3 | project_dir> /path/to/output/
 ```
 
 ### partId 到实际料号的转换
@@ -126,11 +102,12 @@ Phase 2 中发现缺少任何器件的信息，立刻回头搜索获取，不要
 
 对 BOM 中每个 IC，按以下顺序尝试获取 datasheet：
 
-**Level 1：完整 PDF datasheet（必须优先尝试）**
+**Level 1：完整 PDF datasheet（必须优先尝试并校验 `%PDF-` 魔数）**
 ```
 WebSearch("[料号] datasheet filetype:pdf")
 WebSearch("[料号] product specification site:[厂商官网]")
 WebFetch(url) → 保存到 datasheets/[料号]_datasheet.pdf
+校验文件前 5 字节必须为 b"%PDF-"（防止官网/商城 WAF 返回 403 HTML 拦截页伪装成 .pdf）并记录 SHA-256
 ```
 
 **Level 2：产品页参数提取（仅当 Level 1 确实不可得时）**
@@ -338,6 +315,7 @@ U2.Pin12 → $1N65 (网络名无意义，未追踪)
    - USB：CC 引脚映射、D+/D- 保护、VBUS 保护
    - 充电：充电路径完整性
    每条关键电路不允许有 ⚠️ 状态
+3.5 高发设计陷阱复核：逐项套用 [原理图设计正确性反例](references/design-pitfalls.md)：图面/网表/ERC 通过只证明一致性；对栅极驱动内阻分压、PTC/保险丝温度降额与总负载、USB/VBUS 防倒灌、低边保护后的参考地、TVS 钳位 vs 绝对最大、库属性与数据手册不一致、引脚冲突矩阵覆盖逐条留证。
 4. 被动元件参数计算验证：
    - 限流电阻：计算实际电流 I=(V1-V2-Vdrop)/R，和额定值对比
    - 去耦电容：和 datasheet 推荐值对比
@@ -355,6 +333,7 @@ U2.Pin12 → $1N65 (网络名无意义，未追踪)
 - [ ] 每个 ❌ 发现都有证据来源（datasheet 页码或 URL）
 - [ ] 被动元件的关键参数已计算验证（限流电流、负载电容、分压比等）
 - [ ] 连接器引脚映射已用 datasheet 确认（不是靠猜）
+- [ ] 已按 references/design-pitfalls.md 完成设计正确性反例复核，且未把图面/网表/ERC 通过当作设计正确性认证
 
 ### Phase 3：软硬件对齐（如有固件）
 
