@@ -1,5 +1,12 @@
 # 变更记录（hw-review）
 
+## [1.2.0] - 2026-12-27
+
+- **扩充跨电源域状态脚倒灌、核心模块背面物理映射与量产 CAM DFM 反例库（`references/design-pitfalls.md`）**：
+  - 扩充 `§12` PCB/CAM 量产交接盲区：补充 EasyEDA Pro `-3937.008` mil（`-100 mm`）硬关钢网哨兵值、立创弹簧顶针封装同坐标双叠焊盘（`layerId=1` SMD + `layerId=12` THT）漏锡灌死弹簧隐患、TI HotRod QFN 细长功率条 3 段分窗开孔、`DNP`（`Add into BOM = no`）在 `PickAndPlace` 中的二次剔除、`SHT4x` 悬空中心衬底移除与原理图 `SYMBOL` 引脚同步（防 `PIN2PAD` ERC）、异形座 `Drill_NPTH_Through.DRL` 防呆柱 `1-2-3-4` 极性核对、`G85` 支架椭圆槽孔跨距校验，以及 `<2.54 mm` 窄距背面焊盘选用 `≤Ø1.50 mm` 无凸缘直筒顶针 `0.000 mm` 水平正对规范。
+  - 新增 `§16` 开漏状态脚（`PG` / `FAULT`）跨电源域上拉违反 `VCC + 0.3 V` 绝对最大额定值反例（如 `TPS552892` `PG` 在输入母线关断 `VCC=0 V` 时被常电 `3V3` 倒灌）。
+  - 新增 `§17` 核心模块物理背面测试点与 SoC 裸片默认引脚复用表错位反例（如 XIAO ESP32-S3 背面 `MTDO/MTDI/MTMS` 与裸片默认 JTAG 映射互换，导致 0 ERC / 0 DRC 下硬件 JTAG 失效），并同步更新 `§18` 终审核对表。
+
 ## [1.1.0] - 2026-12-25
 
 - **升级 `parse_epro2.py` 原生工程解析器（零外部依赖）**：
